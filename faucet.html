@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <title>Sepolia ETH 수도꼭지</title>
+    <script src="https://cdn.jsdelivr.net/npm/ethers@5.7.2/dist/ethers.umd.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <style>
+        body { font-family: 'Malgun Gothic', sans-serif; padding: 20px; }
+        .container { max-width: 600px; margin: auto; border: 1px solid #ddd; padding: 20px; border-radius: 10px; box-shadow: 0 4px 8px rgba(0,0,0,0.1); }
+        button { padding: 10px 20px; cursor: pointer; background: #007bff; color: white; border: none; border-radius: 5px; margin-top: 10px; }
+        button:disabled { background: #ccc; }
+        .info { background: #f8f9fa; padding: 15px; border-radius: 5px; margin: 15px 0; }
+        #txLink { display: none; margin-top: 15px; padding: 10px; background: #e9f7ef; border-radius: 5px; }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <h1>ETH 수도꼭지</h1>
+    <button id="connectBtn">메타마스크 연결</button>
+    
+    <div class="info">
+        <p>지갑 주소: <span id="walletAddress">연결 전</span></p>
+        <p>수도꼭지 잔액: <span id="faucetBalance">0</span> ETH</p>
+        <p>요청 가능 금액: <strong>0.01 ETH</strong></p>
+    </div>
+
+    <button id="claimBtn" disabled>0.01 ETH 받기</button>
+    
+    <div id="txLink">
+        성공! <a id="etherscanLink" target="_blank" style="color: #28a745; font-weight: bold;">[Etherscan에서 확인하기]</a>
+    </div>
+
+    <hr>
+    <h3>수도꼭지 잔액 변동 그래프</h3>
+    <canvas id="balanceChart" width="400" height="200"></canvas>
+</div>
+
+<script>
+    const contractAddress = "0xaC642F05C20c9A08a39D3E2bD157358E3ccB7bc6";
+    // 대괄호를 한 겹으로 수정했습니다.
+    const abi = [
+        {"anonymous":false,"inputs":[{"indexed":true,"internalType":"address","name":"from","type":"address"},{"indexed":false,"internalType":"uint256","name":"amount","type":"uint256"}],"name":"Deposit","type":"event"},
+        {"anonymous":false,"inputs":[{"indexed":true,"internalType":"address","name":"to","type":"address"},{"indexed":false,"internalType":"uint256","name":"amount","type":"uint256"}],"name":"Withdrawal","type":"event"},
+        {"inputs":[],"name":"amountAllowed","outputs":[{"internalType":"uint256","name":"","type":"uint256"}],"stateMutability":"view","type":"function"},
+        {"inputs":[],"name":"getBalance","outputs":[{"internalType":"uint256","name":"","type":"uint256"}],"stateMutability":"view","type":"function"},
+        {"inputs":[],"name":"requestTokens","outputs":[],"stateMutability":"nonpayable","type":"function"},
+        {"stateMutability":"payable","type":"receive"}
+    ];
+
+    let provider, signer, contract;
+    let balanceHistory = [];
+    let timeLabels = [];
+
+    // Chart.js를 먼저 선언해야 updateUI에서 에러가 안 납니다.
+    const ctx = document.getElementById('balanceChart').getContext('2d');
+    const chart = new Chart(ctx, {
+        type: 'line',
+        data: {
+            labels: timeLabels,
+            datasets: [{
+                label: '수도꼭지 잔액 (ETH)',
+                data: balanceHistory,
+                borderColor: '#007bff',
+                fill: false,
+                tension: 0.1
+            }]
+        }
+    });
+
+    async function init() {
+        if (typeof window.ethereum !== 'undefined') {
+            provider = new ethers.providers.Web3Provider(window.ethereum);
+            
+            document.getElementById('connectBtn').onclick = async () => {
+                try {
+                    await provider.send("eth_requestAccounts", []);
+                    signer = provider.getSigner();
+                    const address = await signer.getAddress();
+                    document.getElementById('walletAddress').innerText = address;
+                    document.getElementById('claimBtn').disabled = false;
+                    
+                    contract = new ethers.Contract(contractAddress, abi, signer);
+                    updateUI();
+                } catch (err) {
+                    console.error("연결 실패:", err);
+                }
+            };
+
+            document.getElementById('claimBtn').onclick = async () => {
+                try {
+                    const tx = await contract.requestTokens();
+                    const receipt = await tx.wait();
+                    document.getElementById('etherscanLink').href = `https://sepolia.etherscan.io/tx/${receipt.transactionHash}`;
+                    document.getElementById('txLink').style.display = 'block';
+                    updateUI();
+                } catch (err) {
+                    console.error("요청 실패:", err);
+                    alert("트랜잭션이 실패했습니다.");
+                }
+            };
+        } else {
+            alert("메타마스크가 감지되지 않습니다. 확장 프로그램을 확인하거나 로컬 서버(Live Server 등)를 통해 실행해주세요!");
+        }
+    }
+
+    async function updateUI() {
+        const balance = await provider.getBalance(contractAddress);
+        const ethBalance = ethers.utils.formatEther(balance);
+        document.getElementById('faucetBalance').innerText = ethBalance;
+        balanceHistory.push(parseFloat(ethBalance));
+        timeLabels.push(new Date().toLocaleTimeString());
+        chart.update();
+    }
+
+    init();
+</script>
+</body>
+</html>
